@@ -3103,6 +3103,26 @@ class H264Feeder(unittest.TestCase):
         self.assertEqual(a[a.index('-f') + 1], 's16le')
 
 
+class MenuEntryDate(unittest.TestCase):
+    """The menu entry's date is the player release's: an entry with an older date is renamed, not downloaded again."""
+
+    def test_an_older_entry_is_renamed_and_only_one_remains(self):
+        import hashlib
+        import ytcrt_setup as s
+        with tempfile.TemporaryDirectory() as d:
+            other = Path(d) / '_Other'
+            other.mkdir()
+            (other / 'YouTube H264_20261014.rbf').write_bytes(b'core')
+            old = s.H264_SHA256, s.fetch
+            s.H264_SHA256 = hashlib.sha256(b'core').hexdigest()
+            s.fetch = lambda *a, **k: self.fail('nothing to download')
+            try:
+                s.setup_h264_core(d)
+            finally:
+                s.H264_SHA256, s.fetch = old
+            self.assertEqual([f.name for f in other.glob('*.rbf')], ['YouTube H264_%s.rbf' % s.RELEASE_DATE])
+
+
 class LimitedLinks(unittest.TestCase):
     """YouTube sometimes gives links that refuse all but the start of the file."""
 
@@ -3385,7 +3405,7 @@ class H264CoreInstaller(unittest.TestCase):
         self.assertEqual((other / self.setup.H264_INSTALLED).read_bytes(), self.payload)
         self.assertEqual(self.fetched, [self.setup.H264_URL])
         self.assertTrue(self.setup.H264_URL.startswith('https://github.com/owenb321/MiSTer_h264_decoder/releases/download/'))
-        self.assertEqual(self.setup.H264_INSTALLED, 'YouTube H264_%s.rbf' % self.setup.H264_NAME[5:13])   # MiSTer shows this date in the menu
+        self.assertEqual(self.setup.H264_INSTALLED, 'YouTube H264_%s.rbf' % self.setup.RELEASE_DATE)   # MiSTer shows this date in the menu
         self.assertIn('owenb321', (other / 'H264_core_README.txt').read_text())       # the credit travels with the file
         self.assertEqual(sorted(p.name for p in other.iterdir()), sorted([self.setup.H264_INSTALLED, 'H264_core_README.txt']))
         self.setup.setup_h264_core(self.fat)                                        # again: already there, nothing is downloaded

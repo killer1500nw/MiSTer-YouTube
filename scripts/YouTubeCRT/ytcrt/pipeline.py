@@ -34,7 +34,7 @@ class Runtime:
     def __init__(self, root, here):
         base = Path(root)
         # Newest matching folders win, so a newer yt-dlp/ffmpeg can simply be dropped in.
-        rts = sorted(base.glob('resolver-*-qjs-*')) or [base / 'resolver-2026.08.19-qjs-0.17.0']
+        rts = sorted(base.glob('resolver-*-qjs-*')) or [base / 'resolver-2026.12.12-qjs-0.17.0']
         ffs = sorted(base.glob('ffmpeg-*-armhf-static')) or [base / 'ffmpeg-7.0.2-armhf-static']
         rt = rts[-1]
         self.resolver = rt / 'bundle/yt-dlp_linux_armv7l'
@@ -194,7 +194,7 @@ def js_runtime_args(rt):
 def resolve_command(rt, profile, url):
     return [rt.resolver, '--ignore-config', '--no-playlist', '--no-progress', '--verbose',     # -v: step lines on stderr, for the log
             '--no-cache-dir', '--skip-download', '--print', PRINT_INFO, '--print', PRINT_FORMATS,
-            '--extractor-args', 'youtube:skip=translated_subs,hls',          # the HLS manifest is never used; skipping saves a request
+            '--extractor-args', 'youtube:skip=translated_subs,hls;player_client=visionos',   # no HLS; visionos needs no slow JavaScript check
             '--force-ipv4', '--socket-timeout', '20', '--retries', '1', '--fragment-retries', '1',
             *js_runtime_args(rt), '--compat-options', 'no-certifi',
             '--match-filters', '!is_live & !is_upcoming', '--ffmpeg-location', str(rt.ffdir), '--', url]

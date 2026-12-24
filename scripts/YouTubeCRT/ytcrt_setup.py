@@ -5,7 +5,7 @@ Run by Install_YouTube_CRT.sh. Needs only Python 3 and an internet connection.
 Each file is checked against the publisher's checksum before it is used, and
 anything already installed is left alone.
 
-    yt-dlp  2026.08.19  (ARM onedir build)   Unlicense  github.com/yt-dlp/yt-dlp
+    yt-dlp  2026.12.12  (ARM onedir build)   Unlicense  github.com/yt-dlp/yt-dlp
     QuickJS v0.17.0     (qjs, ARM)           MIT        github.com/quickjs-ng/quickjs
     FFmpeg  7.0.2 static armhf (eugeneware/ffmpeg-static, John Van Sickle build) GPLv3
     Node.js v22         (linux-armv7l)       MIT        nodejs.org   (optional: solves YouTube's JS check in
@@ -28,7 +28,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-YTDLP_TAG = '2026.08.19'
+YTDLP_TAG = '2026.12.12'
 YTDLP_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/download/%s/' % YTDLP_TAG
 QJS_TAG = 'v0.17.0'
 QJS_URL = 'https://github.com/quickjs-ng/quickjs/releases/download/%s/qjs-linux-armv7' % QJS_TAG
@@ -52,7 +52,8 @@ H264_TAG = 'v1.1.0'
 H264_NAME = 'H264_20261014.rbf'
 H264_URL = 'https://github.com/owenb321/MiSTer_h264_decoder/releases/download/%s/%s' % (H264_TAG, H264_NAME)
 H264_SHA256 = '0790a8893789092c542aabc2e1135169b57a1f29bb7663a415fe8a5a33e1bdfb'
-H264_INSTALLED = 'YouTube H264_%s.rbf' % H264_NAME[5:13]       # MiSTer shows a trailing _YYYYMMDD of a core's file name as its date
+RELEASE_DATE = '20261224'                                     # the date of this player release: change it with the version
+H264_INSTALLED = 'YouTube H264_%s.rbf' % RELEASE_DATE         # MiSTer shows a trailing _YYYYMMDD of a core's file name as its date
 H264_README = (
     'The H264 core in this folder (%s) is the work of owenb321: https://github.com/owenb321/MiSTer_h264_decoder\n'
     'GPL-3.0-or-later; its client library is MIT. Source code and licence: that page (release %s).\n'
@@ -221,11 +222,14 @@ def setup_ffmpeg(root, dl):
 
 def setup_h264_core(fat):
     """Put the H264 core in /media/fat/_Other (checked against its published SHA-256) as "YouTube H264_<date>.rbf": the date after the
-    underscore is what MiSTer shows beside the entry, so the menu says how old the core is. The core's own name (H264) is unchanged."""
+    underscore is what MiSTer shows beside the entry, so the menu says which player release this is. The core's own name (H264) is unchanged."""
     other = Path(fat) / '_Other'
     other.mkdir(parents=True, exist_ok=True)
     dest = other / H264_INSTALLED
     legacy = other / H264_NAME                                # the file name the author uses (earlier installs of this player kept it)
+    earlier = [f for f in other.glob('YouTube H264_*.rbf') if f != dest]                 # this player's entry under an older date
+    if not legacy.is_file():
+        legacy = next((f for f in earlier if digest(f, 'sha256') == H264_SHA256), legacy)
     if dest.is_file() and digest(dest, 'sha256') == H264_SHA256:
         print('The H264 core %s is already installed.' % H264_INSTALLED)
     elif legacy.is_file() and digest(legacy, 'sha256') == H264_SHA256:
@@ -244,6 +248,9 @@ def setup_h264_core(fat):
             if part.exists():
                 part.unlink()
         print('The H264 core is installed: %s' % dest)
+    for old in earlier:                                       # one menu entry, with the newest date
+        if old.is_file():
+            old.unlink()
     for old in other.glob('YouTube (H264)*.mgl'):             # the menu entry earlier versions wrote (MiSTer shows no date for those)
         old.unlink()
     (other / 'H264_core_README.txt').write_text(H264_README)
