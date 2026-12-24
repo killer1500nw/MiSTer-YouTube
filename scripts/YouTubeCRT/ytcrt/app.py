@@ -34,6 +34,7 @@ STARVE_WINDOW = 12.0           # judge starvation over windows of this length
 DRY_LIMIT = 4                  # dropouts (the queue running empty) within a window that also mean 'too slow': each one is a gap in the audio
 STARVE_LIMIT = 1.2             # seconds of an empty queue within a window that means 'too slow' (visible glitching starts well below 2.5)
 SEEK_SETTLE = 0.6              # seconds of no seek keys before the seek is actually performed
+LINK_RETRIES = 4                                  # how often to ask again when YouTube gives a link that would stop partway
 OSD_SECONDS = 4.0
 
 
@@ -1064,6 +1065,7 @@ class App:
         self.finished = False
         pos_ms, outcome = start_ms, 'stop'
         refresh_left = 1
+        links_left = LINK_RETRIES
         while True:
             try:
                 media = pipeline.h264_media(media, q)
@@ -1074,6 +1076,19 @@ class App:
             self.log('H264 core: %dx%d %s fps %s kbps (%s)%s' % (media.video['width'], media.video['height'], media.video.get('fps'),
                                                                round(media.tbr or 0), media.video['format_id'],
                                                                ('; ' + media.why) if media.why else ''))
+            if any(pipeline.limited(self.rt, s) for s in (media.video, media.audio) if s):
+                pipeline.forget(self.rt, v['id'])
+                if not links_left:
+                    self.log('YouTube gave only limited links; giving up')
+                    self.push(ui.TextView('Cannot play', ['!' + l for l in ui.wrap(
+                        'YouTube is only giving links that stop partway for this video. Try again in a few minutes.', 37, 14)]))
+                    return
+                links_left -= 1
+                self.log('YouTube gave a link that would stop partway; asking again (%d of %d)' % (LINK_RETRIES - links_left, LINK_RETRIES))
+                media = self._resolve(v, prof, q)
+                if media is None:
+                    return
+                continue
             try:
                 outcome, pos_ms = self._h264_loop(v, media, pos_ms)
             except Quit:
@@ -1305,20 +1320,21 @@ class App:
                     exc = feed['error']
                     feed['error'] = None
                     msg = str(exc)
+                    if '403' in msg and not state.get('retried_403'):
+                        state['retried_403'] = True
+                        self.log('YouTube refused the stream (403); asking for fresh stream URLs')
+                        return 'refresh', position['ms']
                     if ('before the first picture' in msg or 'No video arrived' in msg) and state.get('early', 0) < len(EARLY_NUDGES_MS):
                         # ffmpeg crashes at certain seek positions: start a little before or after instead
                         state['early_base'] = state.get('early_base', position['ms'])
-                        at = max(0, state['early_base'] + EARLY_NUDGES_MS[state['early']])
-                        state['early'] += 1
+                        tries = state.get('early', 0)
+                        at = max(0, state['early_base'] + EARLY_NUDGES_MS[tries])
+                        state['early'] = tries + 1
                         self.log('The video cannot start at %s (%s); trying %s (%d of %d)' % (
                             ui.mmss(state['early_base']), ' | '.join(msg.splitlines())[:100], ui.mmss(at), state['early'], len(EARLY_NUDGES_MS)))
                         state.update(note='Reconnecting...', osd_until=now + OSD_SECONDS + 3)
                         start_feed(at)
                         continue
-                    if '403' in msg and not state.get('retried_403'):
-                        state['retried_403'] = True
-                        self.log('YouTube refused the stream (403); asking for fresh stream URLs')
-                        return 'refresh', position['ms']
                     raise pipeline.PlaybackError(msg)
                 if feed['result'] == 'ended':
                     return 'eof', dur_ms

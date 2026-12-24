@@ -3103,6 +3103,38 @@ class H264Feeder(unittest.TestCase):
         self.assertEqual(a[a.index('-f') + 1], 's16le')
 
 
+class LimitedLinks(unittest.TestCase):
+    """YouTube sometimes gives links that refuse all but the start of the file."""
+
+    def check(self, url, status=None):
+        import ssl
+        import urllib.error
+        import urllib.request
+        from ytcrt import pipeline
+        asked = []
+
+        def urlopen(request, **kw):
+            asked.append(request.get_header('Range'))
+            if status:
+                raise urllib.error.HTTPError(url, status, 'x', {}, None)
+            return type('R', (), {'close': lambda self: None})()
+        old, old_context = urllib.request.urlopen, ssl.create_default_context
+        urllib.request.urlopen, ssl.create_default_context = urlopen, lambda **kw: None
+        try:
+            return pipeline.limited(type('Rt', (), {'ca': 'ca'})(), {'url': url, 'headers': {}}), asked
+        finally:
+            urllib.request.urlopen, ssl.create_default_context = old, old_context
+
+    def test_a_link_that_refuses_the_whole_file_is_limited(self):
+        url = 'https://r1---sn-x.googlevideo.com/videoplayback?a=1'
+        self.assertEqual(self.check(url, 403), (True, ['bytes=0-']))
+        self.assertEqual(self.check(url), (False, ['bytes=0-']))
+        self.assertFalse(self.check(url, 500)[0])
+
+    def test_other_addresses_are_not_asked(self):
+        self.assertEqual(self.check('https://example.test/v', 403), (False, []))
+
+
 class H264Streams(unittest.TestCase):
     """Which streams the H264 core is given."""
 
