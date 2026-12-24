@@ -12,9 +12,13 @@ import re
 import select
 import shutil
 import signal
+import ssl
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from . import profiles, yuv
@@ -523,6 +527,23 @@ def forget(rt, video_id):
             path.unlink()
     except OSError:
         pass
+
+
+def limited(rt, source):
+    """Is this one of YouTube's limited links? It gives some that refuse (403) everything past the first few MB, so playback would
+    fail; asking for the video again usually gives a good one. ffmpeg asks for the whole file, so the test does too."""
+    parts = urllib.parse.urlsplit(source['url'])
+    if parts.scheme != 'https' or not (parts.hostname or '').endswith('.googlevideo.com'):
+        return False
+    request = urllib.request.Request(source['url'], headers=dict(source.get('headers') or {}, Range='bytes=0-'))
+    try:
+        context = ssl.create_default_context(cafile=str(rt.ca))
+        urllib.request.urlopen(request, timeout=10, context=context).close()        # only the answer's status; nothing is downloaded
+    except urllib.error.HTTPError as exc:
+        return exc.code == 403
+    except (OSError, ValueError):
+        return False                                                                # no verdict: let ffmpeg try and report
+    return False
 
 
 def _cache_load(path):
